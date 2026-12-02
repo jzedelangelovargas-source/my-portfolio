@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import MediaSection from "./MediaSection.jsx";
 
 const skills = ["Java", "HTML", "CSS", "JavaScript", "Tailwind CSS"];
 
@@ -24,6 +25,7 @@ const navLinks = [
   ["About", "#about"],
   ["Skills", "#skills"],
   ["Projects", "#projects"],
+  ["Achievements", "#achievements"],
   ["Education", "#education"],
   ["Contact", "#contact"],
 ];
@@ -385,6 +387,14 @@ function App() {
             </article>
           </div>
         </section>
+
+        <MediaSection
+          isLight={isLight}
+          cardStyle={cardStyle}
+          mutedText={mutedText}
+          secondaryButton={secondaryButton}
+          sectionAlt={sectionAlt}
+        />
 
         <section id="contact" className="border-t border-slate-800">
           <div
