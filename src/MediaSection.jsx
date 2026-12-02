@@ -42,6 +42,8 @@ function MediaSection({
   const [authLoading, setAuthLoading] = useState(true);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [recoveryMode, setRecoveryMode] = useState(false);
   const [managerMessage, setManagerMessage] = useState("");
   const [uploading, setUploading] = useState(false);
 
@@ -91,7 +93,10 @@ function MediaSection({
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "PASSWORD_RECOVERY") {
+        setRecoveryMode(true);
+      }
       setUser(session?.user || null);
       setAuthLoading(false);
     });
@@ -109,11 +114,51 @@ function MediaSection({
     });
 
     if (error) {
-      setManagerMessage(`Hindi makapag-sign in: ${error.message}`);
+      const helpText =
+        error.message === "Invalid login credentials"
+          ? "Hindi pa valid ang Supabase password. Kung hindi pa na-accept ang invitation, buksan muna ang invite email. Pagkatapos, gamitin ang Forgot password / set password."
+          : error.message;
+      setManagerMessage(`Hindi makapag-sign in: ${helpText}`);
       return;
     }
 
     setPassword("");
+  }
+
+  async function handlePasswordRecoveryRequest() {
+    setManagerMessage("");
+    if (!email.trim()) {
+      setManagerMessage("Ilagay muna ang admin email para makapagpadala ng password setup link.");
+      return;
+    }
+
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: `${window.location.origin}${window.location.pathname}`,
+    });
+
+    if (error) {
+      setManagerMessage(`Hindi naipadala ang password setup link: ${error.message}`);
+      return;
+    }
+
+    setManagerMessage(
+      "Kung confirmed na ang account, may password setup link na ipinadala sa email mo. Tingnan din ang spam folder."
+    );
+  }
+
+  async function handlePasswordUpdate(event) {
+    event.preventDefault();
+    setManagerMessage("");
+
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) {
+      setManagerMessage(`Hindi na-update ang password: ${error.message}`);
+      return;
+    }
+
+    setRecoveryMode(false);
+    setNewPassword("");
+    setManagerMessage("Na-set na ang Supabase password mo.");
   }
 
   async function handleSignOut() {
@@ -331,6 +376,40 @@ function MediaSection({
               </p>
             ) : authLoading ? (
               <p className={`mt-6 ${mutedText}`}>Tinitingnan ang admin session...</p>
+            ) : recoveryMode ? (
+              <form
+                onSubmit={handlePasswordUpdate}
+                className="mt-6 grid gap-4 sm:grid-cols-2"
+              >
+                <div className="sm:col-span-2">
+                  <label
+                    htmlFor="media-new-password"
+                    className="mb-2 block font-medium"
+                  >
+                    New Supabase password
+                  </label>
+                  <input
+                    id="media-new-password"
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={8}
+                    required
+                    value={newPassword}
+                    onChange={(event) => setNewPassword(event.target.value)}
+                    className={`w-full rounded-lg border bg-transparent px-4 py-3 outline-none focus:border-cyan-500 ${
+                      isLight ? "border-slate-300" : "border-slate-700"
+                    }`}
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-cyan-500 px-5 py-3 font-semibold text-slate-950 transition hover:bg-cyan-400"
+                  >
+                    Set password
+                  </button>
+                </div>
+              </form>
             ) : !user ? (
               <form
                 onSubmit={handleSignIn}
@@ -377,6 +456,13 @@ function MediaSection({
                     className="rounded-lg bg-cyan-500 px-5 py-3 font-semibold text-slate-950 transition hover:bg-cyan-400"
                   >
                     Sign in to manage media
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handlePasswordRecoveryRequest}
+                    className="ml-4 text-sm font-medium text-cyan-500 underline"
+                  >
+                    Forgot password / set password
                   </button>
                 </div>
               </form>
