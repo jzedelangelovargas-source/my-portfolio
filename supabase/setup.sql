@@ -15,6 +15,10 @@ create table if not exists public.media (
 
 alter table public.media enable row level security;
 
+grant usage on schema public to anon, authenticated;
+grant select on public.media to anon, authenticated;
+grant insert, delete on public.media to authenticated;
+
 drop policy if exists "Public can read portfolio media records" on public.media;
 create policy "Public can read portfolio media records"
   on public.media for select
