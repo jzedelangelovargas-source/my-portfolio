@@ -19,7 +19,9 @@ the current plan details at https://supabase.com/pricing.
    publishable key. Never copy the `service_role` key.
 3. In **Authentication → Users**, add the administrator account with your
    email. Do not enable public sign-ups. Copy the user's UUID from the user
-   record.
+   record. Accept the Supabase invitation before signing in. The media manager
+   includes a **Forgot password / set password** flow for creating or resetting
+   the Supabase password; it does not use the email account's password.
 4. Open **SQL Editor**, paste `supabase/setup.sql`, replace every
    `REPLACE_WITH_ADMIN_USER_ID` with the administrator UUID, and run it. This
    creates the public media table, public `portfolio-media` bucket, and
