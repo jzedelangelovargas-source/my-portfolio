@@ -37,7 +37,9 @@ function MediaSection({
   const [mediaRevision, setMediaRevision] = useState(0);
   const [mediaError, setMediaError] = useState("");
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
-  const [managerOpen, setManagerOpen] = useState(false);
+  const [managerOpen, setManagerOpen] = useState(
+    () => new URLSearchParams(window.location.search).get("media-admin") === "1"
+  );
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [email, setEmail] = useState("");
@@ -97,6 +99,9 @@ function MediaSection({
       if (event === "PASSWORD_RECOVERY") {
         setRecoveryMode(true);
       }
+      if (event === "SIGNED_OUT") {
+        setManagerOpen(false);
+      }
       setUser(session?.user || null);
       setAuthLoading(false);
     });
@@ -132,8 +137,11 @@ function MediaSection({
       return;
     }
 
+    const recoveryUrl = new URL(window.location.href);
+    recoveryUrl.searchParams.set("media-admin", "1");
+    recoveryUrl.hash = "";
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-      redirectTo: `${window.location.origin}${window.location.pathname}`,
+      redirectTo: recoveryUrl.toString(),
     });
 
     if (error) {
@@ -323,18 +331,20 @@ function MediaSection({
               Mga certificate, larawan, videos, at iba pang files.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setManagerOpen((current) => !current);
-              setManagerMessage("");
-            }}
-            className={`rounded-lg border px-4 py-2 font-semibold transition ${secondaryButton}`}
-            aria-expanded={managerOpen}
-            aria-controls="media-manager"
-          >
-            {managerOpen ? "Isara ang manager" : "Manage media"}
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => {
+                setManagerOpen((current) => !current);
+                setManagerMessage("");
+              }}
+              className={`rounded-lg border px-4 py-2 font-semibold transition ${secondaryButton}`}
+              aria-expanded={managerOpen}
+              aria-controls="media-manager"
+            >
+              {managerOpen ? "Isara ang manager" : "Manage media"}
+            </button>
+          )}
         </div>
 
         {managerOpen && (
