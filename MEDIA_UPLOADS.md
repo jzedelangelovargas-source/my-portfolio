@@ -6,6 +6,15 @@ The Supabase URL and anon/publishable key are public client values protected by
 row-level security. Never put a Supabase `service_role` key in the site or
 GitHub variables.
 
+The **Manage media** button is shown only while the configured admin is signed
+in. To open the sign-in panel, use
+`https://jzedel-portfolio.vercel.app/?media-admin=1`; the GitHub Pages backup
+uses
+`https://jzedelangelovargas-source.github.io/my-portfolio/?media-admin=1`.
+The query parameter only opens the sign-in panel; it is not a password or
+security control. Supabase Auth and row-level security protect admin actions.
+Signing out closes the manager.
+
 The Supabase Free plan currently includes 1 GB of file storage and a 50 MB
 maximum file size. Free projects may pause after one week of inactivity. Check
 the current plan details at https://supabase.com/pricing.
