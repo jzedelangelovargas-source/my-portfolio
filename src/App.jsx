@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import MediaSection from "./MediaSection.jsx";
 
-const skills = ["Java", "HTML", "CSS", "JavaScript", "Tailwind CSS"];
+const skills = ["Java", "HTML", "CSS", "JavaScript", "Tailwind CSS", "ADOBE ILLUSTRATOR"];
 
 const projects = [
   {
