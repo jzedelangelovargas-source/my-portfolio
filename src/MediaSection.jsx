@@ -1,5 +1,11 @@
 import { useEffect, useState } from "react";
 import { supabase, supabaseReady } from "./supabase.js";
+import {
+  academicPeriods,
+  getMediaForPeriod,
+  isConfiguredOwner,
+  isAcademicPeriod,
+} from "./mediaPeriods.js";
 
 const bucketName = "portfolio-media";
 const maximumFileSize = 50 * 1024 * 1024;
@@ -36,8 +42,8 @@ function MediaSection({
   const [mediaLoading, setMediaLoading] = useState(true);
   const [mediaRevision, setMediaRevision] = useState(0);
   const [mediaError, setMediaError] = useState("");
-  const [selectedImageIndex, setSelectedImageIndex] = useState(0);
-  const [managerOpen, setManagerOpen] = useState(
+  const [adminModeEnabled, setAdminModeEnabled] = useState(false);
+  const [signInPanelOpen, setSignInPanelOpen] = useState(
     () => new URLSearchParams(window.location.search).get("media-admin") === "1"
   );
   const [user, setUser] = useState(null);
@@ -48,13 +54,12 @@ function MediaSection({
   const [recoveryMode, setRecoveryMode] = useState(false);
   const [managerMessage, setManagerMessage] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [editingId, setEditingId] = useState(null);
 
-  const isAdmin = Boolean(user && adminUid && user.id === adminUid);
-  const imageItems = media.filter((item) => item.content_type?.startsWith("image/"));
-  const activeImageIndex = imageItems.length
-    ? selectedImageIndex % imageItems.length
-    : 0;
-  const activeImage = imageItems[activeImageIndex] || null;
+  const isAdmin = isConfiguredOwner(user, adminUid);
+  const managerPanelOpen =
+    (isAdmin && (adminModeEnabled || recoveryMode)) ||
+    (signInPanelOpen && !isAdmin);
 
   useEffect(() => {
     if (!supabaseReady) {
@@ -98,9 +103,18 @@ function MediaSection({
     } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === "PASSWORD_RECOVERY") {
         setRecoveryMode(true);
+        setSignInPanelOpen(false);
       }
       if (event === "SIGNED_OUT") {
-        setManagerOpen(false);
+        setAdminModeEnabled(false);
+        setSignInPanelOpen(false);
+      }
+      if (
+        (event === "INITIAL_SESSION" || event === "SIGNED_IN") &&
+        session?.user?.id === adminUid
+      ) {
+        setAdminModeEnabled(false);
+        setSignInPanelOpen(false);
       }
       setUser(session?.user || null);
       setAuthLoading(false);
@@ -183,9 +197,15 @@ function MediaSection({
     const formData = new FormData(form);
     const file = formData.get("file");
     const title = String(formData.get("title") || "").trim();
+    const academicPeriod = String(formData.get("academic_period") || "");
 
     if (!(file instanceof File) || file.size === 0) {
       setManagerMessage("Pumili muna ng file na ia-upload.");
+      return;
+    }
+
+    if (!isAcademicPeriod(academicPeriod)) {
+      setManagerMessage("Pumili ng academic period para sa file.");
       return;
     }
 
@@ -231,6 +251,7 @@ function MediaSection({
         title,
         description: String(formData.get("description") || "").trim(),
         category: String(formData.get("category") || "achievement"),
+        academic_period: academicPeriod,
         content_type: file.type,
         file_name: file.name,
         storage_path: storagePath,
@@ -260,33 +281,156 @@ function MediaSection({
   }
 
   async function handleDelete(item) {
+    if (!isAdmin) {
+      setManagerMessage("Walang permission ang account na ito para mag-delete.");
+      return;
+    }
+
     if (!window.confirm(`Burahin ang "${item.title}"?`)) {
       return;
     }
 
     setManagerMessage("");
     const bucket = supabase.storage.from(bucketName);
-    const { error: storageError } = await bucket.remove([item.storage_path]);
-    if (storageError) {
-      setManagerMessage(`Hindi nabura ang file: ${storageError.message}`);
-      return;
-    }
-
     const { error: recordError } = await supabase
       .from("media")
       .delete()
-      .eq("id", item.id);
+      .eq("id", item.id)
+      .select("id")
+      .single();
 
     if (recordError) {
       setManagerMessage(`Hindi nabura ang file record: ${recordError.message}`);
       return;
     }
 
+    const { error: storageError } = await bucket.remove([item.storage_path]);
     setMediaRevision((revision) => revision + 1);
-    setManagerMessage("Nabura na ang file.");
+    setManagerMessage(
+      storageError
+        ? `Nabura ang record pero naiwan ang file sa storage: ${storageError.message}`
+        : "Nabura na ang file."
+    );
+  }
+
+  async function handleSaveEdit(event, item) {
+    event.preventDefault();
+    if (!isAdmin) {
+      setManagerMessage("Walang permission ang account na ito para mag-edit.");
+      return;
+    }
+
+    const formData = new FormData(event.currentTarget);
+    const file = formData.get("file");
+    const title = String(formData.get("title") || "").trim();
+    const academicPeriod = String(formData.get("academic_period") || "");
+    const hasReplacement = file instanceof File && file.size > 0;
+
+    if (!title || !isAcademicPeriod(academicPeriod)) {
+      setManagerMessage("Ilagay ang title at pumili ng academic period.");
+      return;
+    }
+
+    if (hasReplacement && !isSupportedFile(file)) {
+      setManagerMessage(
+        "Images, videos, PDF, text, Office documents, at ZIP files lang ang supported."
+      );
+      return;
+    }
+
+    if (hasReplacement && file.size > maximumFileSize) {
+      setManagerMessage("Maximum file size ay 50 MB sa free storage plan.");
+      return;
+    }
+
+    setUploading(true);
+    setManagerMessage("");
+    const bucket = supabase.storage.from(bucketName);
+    let replacementPath = "";
+    let replacementUploaded = false;
+
+    try {
+      let replacementDetails = {};
+      if (hasReplacement) {
+        const safeName = file.name.replace(/[^\w.-]+/g, "-");
+        replacementPath = `${user.id}/${Date.now()}-${safeName}`;
+        const { error: uploadError } = await bucket.upload(
+          replacementPath,
+          file,
+          {
+            cacheControl: "3600",
+            contentType: file.type,
+            upsert: false,
+          }
+        );
+        if (uploadError) {
+          throw uploadError;
+        }
+        replacementUploaded = true;
+
+        const { data } = bucket.getPublicUrl(replacementPath);
+        replacementDetails = {
+          content_type: file.type,
+          file_name: file.name,
+          storage_path: replacementPath,
+          url: data.publicUrl,
+        };
+      }
+
+      const { error: recordError } = await supabase
+        .from("media")
+        .update({
+          title,
+          description: String(formData.get("description") || "").trim(),
+          category: String(formData.get("category") || "achievement"),
+          academic_period: academicPeriod,
+          ...replacementDetails,
+        })
+        .eq("id", item.id)
+        .select("id")
+        .single();
+
+      if (recordError) {
+        throw recordError;
+      }
+
+      let oldFileMessage = "";
+      if (replacementUploaded) {
+        const { error: removeError } = await bucket.remove([item.storage_path]);
+        if (removeError) {
+          oldFileMessage = ` Hindi nabura ang lumang file sa storage: ${removeError.message}`;
+        }
+      }
+
+      setEditingId(null);
+      setMediaRevision((revision) => revision + 1);
+      setManagerMessage(`Na-update na ang activity.${oldFileMessage}`);
+    } catch (error) {
+      let detail = error.message;
+      if (replacementPath) {
+        const { error: cleanupError } = await bucket.remove([replacementPath]);
+        if (cleanupError) {
+          detail = `${detail} Hindi rin na-clean up ang replacement file: ${cleanupError.message}`;
+        }
+      }
+      setManagerMessage(`Hindi na-update ang activity: ${detail}`);
+    } finally {
+      setUploading(false);
+    }
   }
 
   function renderMedia(item) {
+    if (item.content_type?.startsWith("image/")) {
+      return (
+        <img
+          src={item.url}
+          alt={item.title}
+          loading="lazy"
+          className="h-56 w-full rounded-xl bg-black object-contain"
+        />
+      );
+    }
+
     if (item.content_type?.startsWith("video/")) {
       return (
         <video
@@ -300,21 +444,47 @@ function MediaSection({
       );
     }
 
+    if (item.content_type === "application/pdf") {
+      const downloadUrl = new URL(item.url);
+      downloadUrl.searchParams.set("download", item.file_name);
+
+      return (
+        <>
+          <iframe
+            src={item.url}
+            title={`PDF preview: ${item.title}`}
+            className="h-56 w-full rounded-xl border border-slate-700 bg-white"
+          />
+          <div className="mt-3 flex gap-4 text-sm font-medium">
+            <a href={item.url} target="_blank" rel="noreferrer" className="text-cyan-500 underline">
+              Open PDF
+            </a>
+            <a href={downloadUrl.toString()} className="text-cyan-500 underline">
+              Download PDF
+            </a>
+          </div>
+        </>
+      );
+    }
+
+    const downloadUrl = new URL(item.url);
+    downloadUrl.searchParams.set("download", item.file_name);
     return (
-      <a
-        href={item.url}
-        target="_blank"
-        rel="noreferrer"
-        className={`flex h-56 flex-col items-center justify-center gap-3 rounded-xl border ${secondaryButton}`}
-      >
-        <span className="text-4xl" aria-hidden="true">
-          📄
-        </span>
-        <span className="max-w-full truncate px-4 font-medium">
-          {item.file_name}
-        </span>
-        <span className="text-sm">Buksan o i-download</span>
-      </a>
+      <>
+        <a
+          href={item.url}
+          target="_blank"
+          rel="noreferrer"
+          className={`flex h-56 flex-col items-center justify-center gap-3 rounded-xl border ${secondaryButton}`}
+        >
+          <span className="text-4xl" aria-hidden="true">📄</span>
+          <span className="max-w-full truncate px-4 font-medium">{item.file_name}</span>
+          <span className="text-sm">Open document</span>
+        </a>
+        <a href={downloadUrl.toString()} className="mt-3 inline-block text-sm font-medium text-cyan-500 underline">
+          Download file
+        </a>
+      </>
     );
   }
 
@@ -335,32 +505,35 @@ function MediaSection({
             <button
               type="button"
               onClick={() => {
-                setManagerOpen((current) => !current);
+                setAdminModeEnabled((current) => !current);
+                setEditingId(null);
                 setManagerMessage("");
               }}
               className={`rounded-lg border px-4 py-2 font-semibold transition ${secondaryButton}`}
-              aria-expanded={managerOpen}
-              aria-controls="media-manager"
+              aria-pressed={adminModeEnabled}
+              aria-controls={adminModeEnabled ? "media-manager" : undefined}
             >
-              {managerOpen ? "Isara ang manager" : "Manage media"}
+              Admin mode: {adminModeEnabled ? "On" : "Off"}
             </button>
           )}
         </div>
 
-        {managerOpen && (
+        {managerPanelOpen && (
           <div
             id="media-manager"
             className={`mt-8 rounded-2xl border p-6 sm:p-8 ${cardStyle}`}
           >
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
-                <h3 className="text-2xl font-bold">Media manager</h3>
+                <h3 className="text-2xl font-bold">
+                  {isAdmin ? "Media manager" : "Admin sign-in"}
+                </h3>
                 <p className={`mt-2 ${mutedText}`}>
-                  Private ang upload at delete controls; public ang mga media na
-                  ilalagay rito.
+                  Admin-only ang upload, edit, replace, at delete controls;
+                  public ang mga media na ilalagay rito.
                 </p>
               </div>
-              {user && (
+              {isAdmin && (
                 <button
                   type="button"
                   onClick={handleSignOut}
@@ -369,11 +542,23 @@ function MediaSection({
                   Sign out
                 </button>
               )}
+              {!isAdmin && signInPanelOpen && (
+                <button
+                  type="button"
+                  onClick={() => setSignInPanelOpen(false)}
+                  className={`rounded-lg border px-4 py-2 text-sm font-medium ${secondaryButton}`}
+                >
+                  Close
+                </button>
+              )}
             </div>
 
             {!supabaseReady ? (
               <p className={`mt-6 rounded-lg border border-amber-500/40 p-4 ${mutedText}`}>
-                Hindi pa naka-configure ang Supabase. Sundin ang{" "}
+                Hindi naka-configure ang Supabase sa build na ito. I-set ang
+                VITE_SUPABASE_URL at VITE_SUPABASE_ANON_KEY, pagkatapos ay
+                buuin muli ang site. Huwag gamitin ang service_role key. Sundin
+                ang{" "}
                 <a
                   className="text-cyan-500 underline"
                   href="https://supabase.com/dashboard"
@@ -527,6 +712,30 @@ function MediaSection({
                 </div>
                 <div>
                   <label
+                    htmlFor="media-academic-period"
+                    className="mb-2 block font-medium"
+                  >
+                    Academic period
+                  </label>
+                  <select
+                    id="media-academic-period"
+                    name="academic_period"
+                    required
+                    defaultValue=""
+                    className={`w-full rounded-lg border bg-transparent px-4 py-3 outline-none focus:border-cyan-500 ${
+                      isLight
+                        ? "border-slate-300 text-slate-900"
+                        : "border-slate-700 text-white"
+                    }`}
+                  >
+                    <option value="" disabled>Select a period</option>
+                    {academicPeriods.map((period) => (
+                      <option key={period} value={period}>{period}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label
                     htmlFor="media-description"
                     className="mb-2 block font-medium"
                   >
@@ -581,15 +790,105 @@ function MediaSection({
                       className="flex flex-wrap items-center justify-between gap-3"
                     >
                       <span className={`min-w-0 truncate ${mutedText}`}>
-                        {item.title}
+                        {item.title} <span className="text-xs">({item.academic_period || "Final"})</span>
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(item)}
-                        className="text-sm font-medium text-rose-500 hover:text-rose-400"
-                      >
-                        Delete
-                      </button>
+                      <div className="flex gap-4">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingId((current) => current === item.id ? null : item.id);
+                            setManagerMessage("");
+                          }}
+                          className="text-sm font-medium text-cyan-500 hover:text-cyan-400"
+                        >
+                          {editingId === item.id ? "Cancel edit" : "Edit"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(item)}
+                          className="text-sm font-medium text-rose-500 hover:text-rose-400"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                      {editingId === item.id && (
+                        <form
+                          key={`edit-${item.id}`}
+                          onSubmit={(event) => handleSaveEdit(event, item)}
+                          className="w-full space-y-4 rounded-xl border border-slate-700 p-4"
+                        >
+                          <div className="grid gap-4 sm:grid-cols-2">
+                            <div>
+                              <label htmlFor={`edit-title-${item.id}`} className="mb-2 block text-sm font-medium">Title</label>
+                              <input
+                                id={`edit-title-${item.id}`}
+                                name="title"
+                                required
+                                maxLength="120"
+                                defaultValue={item.title}
+                                className={`w-full rounded-lg border bg-transparent px-4 py-3 outline-none focus:border-cyan-500 ${isLight ? "border-slate-300" : "border-slate-700"}`}
+                              />
+                            </div>
+                            <div>
+                              <label htmlFor={`edit-category-${item.id}`} className="mb-2 block text-sm font-medium">Category</label>
+                              <select
+                                id={`edit-category-${item.id}`}
+                                name="category"
+                                defaultValue={item.category}
+                                className={`w-full rounded-lg border bg-transparent px-4 py-3 outline-none focus:border-cyan-500 ${isLight ? "border-slate-300 text-slate-900" : "border-slate-700 text-white"}`}
+                              >
+                                <option value="achievement">Achievement</option>
+                                <option value="project">Project</option>
+                                <option value="other">Other</option>
+                              </select>
+                            </div>
+                          </div>
+                          <div className="grid gap-4 sm:grid-cols-2">
+                            <div>
+                              <label htmlFor={`edit-period-${item.id}`} className="mb-2 block text-sm font-medium">Academic period</label>
+                              <select
+                                id={`edit-period-${item.id}`}
+                                name="academic_period"
+                                required
+                                defaultValue={item.academic_period || "Final"}
+                                className={`w-full rounded-lg border bg-transparent px-4 py-3 outline-none focus:border-cyan-500 ${isLight ? "border-slate-300 text-slate-900" : "border-slate-700 text-white"}`}
+                              >
+                                {academicPeriods.map((period) => (
+                                  <option key={period} value={period}>{period}</option>
+                                ))}
+                              </select>
+                            </div>
+                            <div>
+                              <label htmlFor={`edit-file-${item.id}`} className="mb-2 block text-sm font-medium">Replace file (optional)</label>
+                              <input
+                                id={`edit-file-${item.id}`}
+                                name="file"
+                                type="file"
+                                accept="image/*,video/*,.pdf,.txt,.zip,.doc,.docx,.ppt,.pptx,.xls,.xlsx"
+                                className={`block w-full text-sm ${mutedText} file:mr-4 file:rounded-lg file:border-0 file:bg-cyan-500 file:px-4 file:py-2 file:font-semibold file:text-slate-950`}
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <label htmlFor={`edit-description-${item.id}`} className="mb-2 block text-sm font-medium">Description</label>
+                            <textarea
+                              id={`edit-description-${item.id}`}
+                              name="description"
+                              rows="2"
+                              maxLength="500"
+                              defaultValue={item.description}
+                              className={`w-full resize-y rounded-lg border bg-transparent px-4 py-3 outline-none focus:border-cyan-500 ${isLight ? "border-slate-300" : "border-slate-700"}`}
+                            />
+                          </div>
+                          <button
+                            type="submit"
+                            disabled={uploading}
+                            className="rounded-lg bg-cyan-500 px-5 py-3 font-semibold text-slate-950 transition hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            {uploading ? "Saving..." : "Save changes"}
+                          </button>
+                        </form>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -603,116 +902,54 @@ function MediaSection({
             {mediaError}
           </p>
         )}
-        {supabaseReady && mediaLoading ? (
-          <p className={`mt-10 ${mutedText}`}>Nilo-load ang media...</p>
-        ) : media.length === 0 ? (
-          <p className={`mt-10 rounded-2xl border p-8 text-center ${cardStyle} ${mutedText}`}>
-            Wala pang naka-upload na achievements o media.
-          </p>
-        ) : (
-          <>
-            {activeImage && (
-              <div className="mt-10 overflow-hidden rounded-2xl border border-slate-800 bg-black shadow-2xl shadow-cyan-950/20">
-                <div className="relative flex h-[70vh] min-h-[320px] max-h-[560px] items-center justify-center px-14 py-8 sm:px-20">
-                  <img
-                    key={activeImage.id}
-                    src={activeImage.url}
-                    alt={activeImage.title}
-                    className="max-h-full max-w-full object-contain"
-                  />
-                  <div className="absolute left-1/2 top-4 -translate-x-1/2 rounded-full border border-cyan-500/40 bg-black/70 px-4 py-1 text-sm font-medium text-white">
-                    {activeImageIndex + 1} / {imageItems.length}
-                  </div>
-                  {imageItems.length > 1 && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSelectedImageIndex(
-                            (activeImageIndex - 1 + imageItems.length) %
-                              imageItems.length
-                          )
-                        }
-                        className="absolute left-3 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg border border-cyan-500/40 bg-black/60 text-2xl text-white transition hover:border-cyan-400 hover:text-cyan-300 sm:left-6"
-                        aria-label="Previous photo"
+        {supabaseReady && mediaLoading && (
+          <p className={`mt-8 ${mutedText}`}>Nilo-load ang media...</p>
+        )}
+        <div className="mt-10 space-y-12">
+          {academicPeriods.map((period) => {
+            const periodMedia = getMediaForPeriod(media, period);
+
+            return (
+              <section key={period} aria-labelledby={`period-${period}`}>
+                <h3
+                  id={`period-${period}`}
+                  className="border-b border-slate-700 pb-3 text-2xl font-bold"
+                >
+                  {period}
+                </h3>
+                {periodMedia.length > 0 ? (
+                  <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                    {periodMedia.map((item) => (
+                      <article
+                        key={item.id}
+                        className={`min-w-0 rounded-2xl border p-4 ${cardStyle}`}
                       >
-                        ‹
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSelectedImageIndex(
-                            (activeImageIndex + 1) % imageItems.length
-                          )
-                        }
-                        className="absolute right-3 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg border border-cyan-500/40 bg-black/60 text-2xl text-white transition hover:border-cyan-400 hover:text-cyan-300 sm:right-6"
-                        aria-label="Next photo"
-                      >
-                        ›
-                      </button>
-                    </>
-                  )}
-                  <p className="absolute bottom-4 left-1/2 max-w-[80%] -translate-x-1/2 truncate text-center text-sm text-white/80">
-                    {activeImage.title}
-                  </p>
-                </div>
-                {imageItems.length > 1 && (
-                  <div className="flex justify-center gap-2 overflow-x-auto border-t border-white/10 bg-black/90 p-3">
-                    {imageItems.map((image, index) => (
-                      <button
-                        key={image.id}
-                        type="button"
-                        onClick={() => setSelectedImageIndex(index)}
-                        className={`h-12 w-14 shrink-0 overflow-hidden rounded-md border-2 transition sm:h-14 sm:w-16 ${
-                          index === activeImageIndex
-                            ? "border-cyan-400 opacity-100"
-                            : "border-transparent opacity-55 hover:opacity-100"
-                        }`}
-                        aria-label={`Show photo ${index + 1}: ${image.title}`}
-                        aria-current={
-                          index === activeImageIndex ? "true" : undefined
-                        }
-                      >
-                        <img
-                          src={image.url}
-                          alt=""
-                          loading="lazy"
-                          className="h-full w-full object-cover"
-                        />
-                      </button>
+                        {renderMedia(item)}
+                        <p className="mt-4 text-xs font-semibold uppercase tracking-wider text-cyan-500">
+                          {item.category}
+                        </p>
+                        <h4 className="mt-2 text-xl font-bold">{item.title}</h4>
+                        {item.description && (
+                          <p
+                            className={`mt-2 whitespace-pre-wrap text-sm leading-6 ${mutedText}`}
+                          >
+                            {item.description}
+                          </p>
+                        )}
+                      </article>
                     ))}
                   </div>
+                ) : (
+                  <p className={`mt-4 ${mutedText}`}>
+                    {supabaseReady && mediaLoading
+                      ? "Nilo-load ang activities..."
+                      : "Wala pang activities sa period na ito."}
+                  </p>
                 )}
-              </div>
-            )}
-
-            {media.some((item) => !item.content_type?.startsWith("image/")) && (
-              <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                {media
-                  .filter((item) => !item.content_type?.startsWith("image/"))
-                  .map((item) => (
-                    <article
-                      key={item.id}
-                      className={`rounded-2xl border p-4 ${cardStyle}`}
-                    >
-                      {renderMedia(item)}
-                      <p className="mt-4 text-xs font-semibold uppercase tracking-wider text-cyan-500">
-                        {item.category}
-                      </p>
-                      <h3 className="mt-2 text-xl font-bold">{item.title}</h3>
-                      {item.description && (
-                        <p
-                          className={`mt-2 whitespace-pre-wrap text-sm leading-6 ${mutedText}`}
-                        >
-                          {item.description}
-                        </p>
-                      )}
-                    </article>
-                  ))}
-              </div>
-            )}
-          </>
-        )}
+              </section>
+            );
+          })}
+        </div>
       </div>
     </section>
   );
