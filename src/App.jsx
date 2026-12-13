@@ -122,8 +122,11 @@ function App() {
   }
 
   return (
-    <div className={page}>
-      <nav className={`sticky top-0 z-50 border-b backdrop-blur ${navStyle}`}>
+    <div
+      className={`portfolio-shell ${page}`}
+      data-theme={isLight ? "light" : "dark"}
+    >
+      <nav className={`portfolio-nav sticky top-0 z-50 border-b backdrop-blur ${navStyle}`}>
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
           <a href="#home" className="text-2xl font-bold text-cyan-500">
             Jzedel
@@ -192,7 +195,7 @@ function App() {
         <section
           id="home"
           data-reveal="hero"
-          className={`mx-auto flex min-h-[85vh] max-w-6xl items-center px-6 py-20 ${revealClass("hero")}`}
+          className={`portfolio-hero mx-auto flex min-h-[85vh] max-w-6xl items-center px-6 py-20 ${revealClass("hero")}`}
         >
           <div className="grid w-full items-center gap-12 md:grid-cols-2">
             <div>
@@ -250,7 +253,7 @@ function App() {
             </p>
             <h2 className="mt-3 text-4xl font-bold">Who I Am</h2>
             <div className="mt-10 grid gap-8 md:grid-cols-2">
-              <article className={`rounded-2xl border p-8 ${cardStyle}`}>
+              <article className={`portfolio-card rounded-2xl border p-8 ${cardStyle}`}>
                 <h3 className="text-2xl font-bold">My Background</h3>
                 <p className={`mt-4 leading-8 ${mutedText}`}>
                   I am Jzedel Vargas, a first-year Bachelor of Science in
@@ -259,7 +262,7 @@ function App() {
                   practical solutions.
                 </p>
               </article>
-              <article className={`rounded-2xl border p-8 ${cardStyle}`}>
+              <article className={`portfolio-card rounded-2xl border p-8 ${cardStyle}`}>
                 <h3 className="text-2xl font-bold">Career Goal</h3>
                 <p className={`mt-4 leading-8 ${mutedText}`}>
                   My goal is to become a skilled software developer. I want to
@@ -286,7 +289,7 @@ function App() {
               {skills.map((skill) => (
                 <div
                   key={skill}
-                  className={`rounded-xl border p-5 text-center font-semibold transition duration-300 hover:-translate-y-1 hover:border-cyan-500 hover:text-cyan-500 ${cardStyle}`}
+                  className={`portfolio-skill rounded-xl border p-5 text-center font-semibold transition duration-300 hover:-translate-y-1 hover:border-cyan-500 hover:text-cyan-500 ${cardStyle}`}
                 >
                   {skill}
                 </div>
@@ -308,7 +311,7 @@ function App() {
               {projects.map((project) => (
                 <article
                   key={project.title}
-                  className={`rounded-2xl border p-8 transition duration-300 hover:-translate-y-2 hover:border-cyan-500 hover:shadow-xl hover:shadow-cyan-950/20 ${cardStyle}`}
+                  className={`portfolio-card rounded-2xl border p-8 transition duration-300 hover:-translate-y-2 hover:border-cyan-500 hover:shadow-xl hover:shadow-cyan-950/20 ${cardStyle}`}
                 >
                   <div className="mb-6 flex h-12 w-12 items-center justify-center rounded-lg bg-cyan-500/10 text-xl font-bold text-cyan-500">
                     {"</>"}
@@ -359,7 +362,7 @@ function App() {
               Education
             </p>
             <h2 className="mt-3 text-4xl font-bold">My Education</h2>
-            <article className={`mt-10 rounded-2xl border p-8 ${cardStyle}`}>
+            <article className={`portfolio-card mt-10 rounded-2xl border p-8 ${cardStyle}`}>
               <p className="text-sm font-semibold text-cyan-500">
                 2026 - Present
               </p>
@@ -402,7 +405,7 @@ function App() {
 
             <form
               onSubmit={handleContactSubmit}
-              className={`mx-auto mt-10 max-w-2xl space-y-5 rounded-2xl border p-6 sm:p-8 ${cardStyle}`}
+              className={`portfolio-card mx-auto mt-10 max-w-2xl space-y-5 rounded-2xl border p-6 sm:p-8 ${cardStyle}`}
             >
               <div>
                 <label htmlFor="contact-name" className="mb-2 block font-medium">

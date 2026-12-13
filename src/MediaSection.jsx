@@ -579,7 +579,7 @@ function MediaSection({
         {managerPanelOpen && (
           <div
             id="media-manager"
-            className={`mt-8 rounded-2xl border p-6 sm:p-8 ${cardStyle}`}
+            className={`portfolio-card mt-8 rounded-2xl border p-6 sm:p-8 ${cardStyle}`}
           >
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
@@ -980,7 +980,7 @@ function MediaSection({
                     {periodMedia.map((item) => (
                       <article
                         key={item.id}
-                        className={`min-w-0 rounded-2xl border p-4 ${cardStyle}`}
+                        className={`portfolio-card min-w-0 rounded-2xl border p-4 ${cardStyle}`}
                       >
                         {renderMedia(item)}
                         <p className="mt-4 text-xs font-semibold uppercase tracking-wider text-cyan-500">
