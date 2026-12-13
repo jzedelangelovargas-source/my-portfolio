@@ -16,7 +16,6 @@ const projects = [
       "A daily habit app where users can add habits, mark them complete, and keep their list saved in the browser.",
     technologies: ["HTML", "CSS", "JavaScript", "PWA"],
     liveUrl: "https://jzedelangelovargas-source.github.io/habit-tracker/",
-    sourceUrl: "https://github.com/jzedelangelovargas-source/habit-tracker",
   },
 ];
 
@@ -339,17 +338,7 @@ function App() {
                         Live Demo ↗
                       </a>
                     )}
-                    {project.sourceUrl && (
-                      <a
-                        href={project.sourceUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className={`rounded-lg border px-4 py-2 font-semibold transition ${secondaryButton}`}
-                      >
-                        Source Code ↗
-                      </a>
-                    )}
-                    {!project.liveUrl && !project.sourceUrl && (
+                    {!project.liveUrl && (
                       <span className={`text-sm ${mutedText}`}>
                         Project links coming soon
                       </span>
