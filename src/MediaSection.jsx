@@ -55,6 +55,10 @@ function MediaSection({
   const [managerMessage, setManagerMessage] = useState("");
   const [uploading, setUploading] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [lightboxItem, setLightboxItem] = useState(null);
+  const [imageZoom, setImageZoom] = useState(1);
+  const [imageOffset, setImageOffset] = useState({ x: 0, y: 0 });
+  const [dragStart, setDragStart] = useState(null);
 
   const isAdmin = isConfiguredOwner(user, adminUid);
   const managerPanelOpen =
@@ -122,6 +126,33 @@ function MediaSection({
 
     return () => subscription.unsubscribe();
   }, []);
+
+  useEffect(() => {
+    if (!lightboxItem) {
+      return undefined;
+    }
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    function handleKeyDown(event) {
+      if (event.key === "Escape") {
+        setLightboxItem(null);
+      }
+      if (event.key === "+" || event.key === "=") {
+        setImageZoom((current) => Math.min(5, current + 0.25));
+      }
+      if (event.key === "-") {
+        setImageZoom((current) => Math.max(1, current - 0.25));
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [lightboxItem]);
 
   async function handleSignIn(event) {
     event.preventDefault();
@@ -419,15 +450,42 @@ function MediaSection({
     }
   }
 
+  function openImage(item) {
+    setLightboxItem(item);
+    setImageZoom(1);
+    setImageOffset({ x: 0, y: 0 });
+  }
+
+  function closeLightbox() {
+    setLightboxItem(null);
+    setImageZoom(1);
+    setImageOffset({ x: 0, y: 0 });
+  }
+
+  function updateImageZoom(nextZoom) {
+    const constrainedZoom = Math.min(5, Math.max(1, nextZoom));
+    setImageZoom(constrainedZoom);
+    if (constrainedZoom === 1) {
+      setImageOffset({ x: 0, y: 0 });
+    }
+  }
+
   function renderMedia(item) {
     if (item.content_type?.startsWith("image/")) {
       return (
-        <img
-          src={item.url}
-          alt={item.title}
-          loading="lazy"
-          className="h-56 w-full rounded-xl bg-black object-contain"
-        />
+        <button
+          type="button"
+          onClick={() => openImage(item)}
+          className="block h-56 w-full cursor-zoom-in overflow-hidden rounded-xl bg-black"
+          aria-label={`Zoom in on ${item.title}`}
+        >
+          <img
+            src={item.url}
+            alt={item.title}
+            loading="lazy"
+            className="h-full w-full object-contain transition-transform duration-200 hover:scale-[1.02]"
+          />
+        </button>
       );
     }
 
@@ -950,6 +1008,101 @@ function MediaSection({
             );
           })}
         </div>
+        {lightboxItem && (
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/95 p-4 sm:p-8"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Image viewer: ${lightboxItem.title}`}
+            onClick={(event) => {
+              if (event.target === event.currentTarget) {
+                closeLightbox();
+              }
+            }}
+          >
+            <button
+              type="button"
+              onClick={closeLightbox}
+              className="absolute right-4 top-4 z-20 flex h-11 w-11 items-center justify-center rounded-full border border-white/30 bg-black/70 text-2xl text-white transition hover:border-cyan-400 hover:text-cyan-300"
+              aria-label="Close image viewer"
+            >
+              ×
+            </button>
+
+            <div className="absolute left-1/2 top-4 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/20 bg-black/75 p-1.5">
+              <button
+                type="button"
+                onClick={() => updateImageZoom(imageZoom - 0.25)}
+                disabled={imageZoom <= 1}
+                className="flex h-9 w-9 items-center justify-center rounded-full text-xl text-white hover:bg-white/10 disabled:opacity-40"
+                aria-label="Zoom out"
+              >
+                −
+              </button>
+              <span className="min-w-14 text-center text-sm font-semibold text-white">
+                {Math.round(imageZoom * 100)}%
+              </span>
+              <button
+                type="button"
+                onClick={() => updateImageZoom(imageZoom + 0.25)}
+                disabled={imageZoom >= 5}
+                className="flex h-9 w-9 items-center justify-center rounded-full text-xl text-white hover:bg-white/10 disabled:opacity-40"
+                aria-label="Zoom in"
+              >
+                +
+              </button>
+            </div>
+
+            <div
+              className="flex h-full max-h-[86vh] w-full max-w-[92vw] items-center justify-center overflow-hidden"
+              onWheel={(event) => {
+                event.preventDefault();
+                updateImageZoom(
+                  imageZoom + (event.deltaY < 0 ? 0.25 : -0.25)
+                );
+              }}
+            >
+              <img
+                src={lightboxItem.url}
+                alt={lightboxItem.title}
+                draggable="false"
+                onPointerDown={(event) => {
+                  if (imageZoom > 1) {
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                    setDragStart({
+                      pointerX: event.clientX,
+                      pointerY: event.clientY,
+                      offsetX: imageOffset.x,
+                      offsetY: imageOffset.y,
+                    });
+                  }
+                }}
+                onPointerMove={(event) => {
+                  if (!dragStart) {
+                    return;
+                  }
+                  setImageOffset({
+                    x: dragStart.offsetX + event.clientX - dragStart.pointerX,
+                    y: dragStart.offsetY + event.clientY - dragStart.pointerY,
+                  });
+                }}
+                onPointerUp={() => setDragStart(null)}
+                onPointerCancel={() => setDragStart(null)}
+                className={`max-h-full max-w-full select-none object-contain ${
+                  imageZoom > 1 ? "cursor-grab active:cursor-grabbing" : ""
+                }`}
+                style={{
+                  transform: `scale(${imageZoom}) translate(${imageOffset.x / imageZoom}px, ${imageOffset.y / imageZoom}px)`,
+                  transformOrigin: "center",
+                }}
+              />
+            </div>
+
+            <p className="absolute bottom-4 left-1/2 max-w-[70vw] -translate-x-1/2 truncate rounded-full bg-black/75 px-4 py-2 text-center text-sm text-white">
+              {lightboxItem.title}
+            </p>
+          </div>
+        )}
       </div>
     </section>
   );
