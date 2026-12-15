@@ -6,6 +6,10 @@ import {
   isConfiguredOwner,
   isAcademicPeriod,
 } from "./mediaPeriods.js";
+import {
+  isAdminModePreferred,
+  saveAdminModePreference,
+} from "./adminModePreference.js";
 import { formatFileSize, getSupportedContentType } from "./mediaFiles.js";
 
 const bucketName = "portfolio-media";
@@ -93,13 +97,20 @@ function MediaSection({
       }
       if (event === "SIGNED_OUT") {
         setAdminModeEnabled(false);
+        saveAdminModePreference(adminUid, false);
         setSignInPanelOpen(false);
       }
       if (
         (event === "INITIAL_SESSION" || event === "SIGNED_IN") &&
         session?.user?.id === adminUid
       ) {
-        setAdminModeEnabled(false);
+        const restoreAdminMode =
+          event === "INITIAL_SESSION" &&
+          isAdminModePreferred(session.user.id);
+        setAdminModeEnabled(restoreAdminMode);
+        if (event === "SIGNED_IN") {
+          saveAdminModePreference(session.user.id, false);
+        }
         setSignInPanelOpen(false);
       }
       setUser(session?.user || null);
@@ -550,7 +561,9 @@ function MediaSection({
             <button
               type="button"
               onClick={() => {
-                setAdminModeEnabled((current) => !current);
+                const enabled = !adminModeEnabled;
+                saveAdminModePreference(user.id, enabled);
+                setAdminModeEnabled(enabled);
                 setEditingId(null);
                 setManagerMessage("");
               }}
