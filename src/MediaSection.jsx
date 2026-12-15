@@ -6,30 +6,11 @@ import {
   isConfiguredOwner,
   isAcademicPeriod,
 } from "./mediaPeriods.js";
+import { formatFileSize, getSupportedContentType } from "./mediaFiles.js";
 
 const bucketName = "portfolio-media";
 const maximumFileSize = 50 * 1024 * 1024;
 const adminUid = import.meta.env.VITE_SUPABASE_ADMIN_UID;
-const allowedTypes = new Set([
-  "application/pdf",
-  "text/plain",
-  "application/zip",
-  "application/x-zip-compressed",
-  "application/msword",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  "application/vnd.ms-powerpoint",
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-  "application/vnd.ms-excel",
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-]);
-
-function isSupportedFile(file) {
-  return (
-    file.type.startsWith("image/") ||
-    file.type.startsWith("video/") ||
-    allowedTypes.has(file.type)
-  );
-}
 
 function MediaSection({
   isLight,
@@ -54,6 +35,7 @@ function MediaSection({
   const [recoveryMode, setRecoveryMode] = useState(false);
   const [managerMessage, setManagerMessage] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [selectedUploadFile, setSelectedUploadFile] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [lightboxItem, setLightboxItem] = useState(null);
   const [imageZoom, setImageZoom] = useState(1);
@@ -240,7 +222,8 @@ function MediaSection({
       return;
     }
 
-    if (!isSupportedFile(file)) {
+    const contentType = getSupportedContentType(file);
+    if (!contentType) {
       setManagerMessage(
         "Images, videos, PDF, text, Office documents, at ZIP files lang ang supported."
       );
@@ -268,7 +251,7 @@ function MediaSection({
     try {
       const { error: uploadError } = await bucket.upload(storagePath, file, {
         cacheControl: "3600",
-        contentType: file.type,
+        contentType,
         upsert: false,
       });
 
@@ -283,7 +266,7 @@ function MediaSection({
         description: String(formData.get("description") || "").trim(),
         category: String(formData.get("category") || "achievement"),
         academic_period: academicPeriod,
-        content_type: file.type,
+        content_type: contentType,
         file_name: file.name,
         storage_path: storagePath,
         url: data.publicUrl,
@@ -295,6 +278,7 @@ function MediaSection({
       }
 
       form.reset();
+      setSelectedUploadFile(null);
       setMediaRevision((revision) => revision + 1);
       setManagerMessage("Na-upload na ang file.");
     } catch (error) {
@@ -362,7 +346,10 @@ function MediaSection({
       return;
     }
 
-    if (hasReplacement && !isSupportedFile(file)) {
+    const replacementContentType = hasReplacement
+      ? getSupportedContentType(file)
+      : "";
+    if (hasReplacement && !replacementContentType) {
       setManagerMessage(
         "Images, videos, PDF, text, Office documents, at ZIP files lang ang supported."
       );
@@ -390,7 +377,7 @@ function MediaSection({
           file,
           {
             cacheControl: "3600",
-            contentType: file.type,
+            contentType: replacementContentType,
             upsert: false,
           }
         );
@@ -401,7 +388,7 @@ function MediaSection({
 
         const { data } = bucket.getPublicUrl(replacementPath);
         replacementDetails = {
-          content_type: file.type,
+          content_type: replacementContentType,
           file_name: file.name,
           storage_path: replacementPath,
           url: data.publicUrl,
@@ -817,10 +804,21 @@ function MediaSection({
                     id="media-file"
                     name="file"
                     type="file"
-                    accept="image/*,video/*,.pdf,.txt,.zip,.doc,.docx,.ppt,.pptx,.xls,.xlsx"
+                    accept="image/*,video/*,.heic,.heif,.avif,.mov,.m4v,.3gp,.pdf,.txt,.zip,.doc,.docx,.ppt,.pptx,.xls,.xlsx"
                     required
-                    className={`block w-full text-sm ${mutedText} file:mr-4 file:rounded-lg file:border-0 file:bg-cyan-500 file:px-4 file:py-2 file:font-semibold file:text-slate-950`}
+                    onChange={(event) =>
+                      setSelectedUploadFile(event.target.files?.[0] || null)
+                    }
+                    className={`block min-h-12 w-full max-w-full cursor-pointer rounded-lg border border-dashed p-2 text-sm ${mutedText} file:mr-3 file:min-h-10 file:rounded-lg file:border-0 file:bg-cyan-500 file:px-3 file:py-2 file:font-semibold file:text-slate-950`}
                   />
+                  <p className={`mt-2 text-xs ${mutedText}`}>
+                    Pumili mula sa Photos o Files. Kasama ang HEIC/HEIF at MOV ng phone; hanggang 50 MB bawat file.
+                    {selectedUploadFile && (
+                      <span className="mt-1 block break-all">
+                        Napili: {selectedUploadFile.name} ({formatFileSize(selectedUploadFile.size)})
+                      </span>
+                    )}
+                  </p>
                 </div>
                 <button
                   type="submit"
@@ -922,9 +920,12 @@ function MediaSection({
                                 id={`edit-file-${item.id}`}
                                 name="file"
                                 type="file"
-                                accept="image/*,video/*,.pdf,.txt,.zip,.doc,.docx,.ppt,.pptx,.xls,.xlsx"
-                                className={`block w-full text-sm ${mutedText} file:mr-4 file:rounded-lg file:border-0 file:bg-cyan-500 file:px-4 file:py-2 file:font-semibold file:text-slate-950`}
+                                accept="image/*,video/*,.heic,.heif,.avif,.mov,.m4v,.3gp,.pdf,.txt,.zip,.doc,.docx,.ppt,.pptx,.xls,.xlsx"
+                                className={`block min-h-12 w-full max-w-full cursor-pointer rounded-lg border border-dashed p-2 text-sm ${mutedText} file:mr-3 file:min-h-10 file:rounded-lg file:border-0 file:bg-cyan-500 file:px-3 file:py-2 file:font-semibold file:text-slate-950`}
                               />
+                              <p className={`mt-2 text-xs ${mutedText}`}>
+                                Photos, HEIC/HEIF, MOV, PDF, at iba pang supported files hanggang 50 MB.
+                              </p>
                             </div>
                           </div>
                           <div>
