@@ -104,13 +104,7 @@ function MediaSection({
         (event === "INITIAL_SESSION" || event === "SIGNED_IN") &&
         session?.user?.id === adminUid
       ) {
-        const restoreAdminMode =
-          event === "INITIAL_SESSION" &&
-          isAdminModePreferred(session.user.id);
-        setAdminModeEnabled(restoreAdminMode);
-        if (event === "SIGNED_IN") {
-          saveAdminModePreference(session.user.id, false);
-        }
+        setAdminModeEnabled(isAdminModePreferred(session.user.id));
         setSignInPanelOpen(false);
       }
       setUser(session?.user || null);
@@ -819,6 +813,10 @@ function MediaSection({
                     type="file"
                     accept="image/*,video/*,.heic,.heif,.avif,.mov,.m4v,.3gp,.pdf,.txt,.zip,.doc,.docx,.ppt,.pptx,.xls,.xlsx"
                     required
+                    onClick={() => {
+                      saveAdminModePreference(user.id, true);
+                      setAdminModeEnabled(true);
+                    }}
                     onChange={(event) =>
                       setSelectedUploadFile(event.target.files?.[0] || null)
                     }
@@ -934,6 +932,10 @@ function MediaSection({
                                 name="file"
                                 type="file"
                                 accept="image/*,video/*,.heic,.heif,.avif,.mov,.m4v,.3gp,.pdf,.txt,.zip,.doc,.docx,.ppt,.pptx,.xls,.xlsx"
+                                onClick={() => {
+                                  saveAdminModePreference(user.id, true);
+                                  setAdminModeEnabled(true);
+                                }}
                                 className={`block min-h-12 w-full max-w-full cursor-pointer rounded-lg border border-dashed p-2 text-sm ${mutedText} file:mr-3 file:min-h-10 file:rounded-lg file:border-0 file:bg-cyan-500 file:px-3 file:py-2 file:font-semibold file:text-slate-950`}
                               />
                               <p className={`mt-2 text-xs ${mutedText}`}>
